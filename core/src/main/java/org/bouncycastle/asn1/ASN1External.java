@@ -84,7 +84,7 @@ public abstract class ASN1External
      */
     public ASN1External(ASN1ObjectIdentifier directReference, ASN1Integer indirectReference, ASN1Primitive dataValueDescriptor, DERTaggedObject externalData)
     {
-        this(directReference, indirectReference, dataValueDescriptor, externalData.getTagNo(), externalData.toASN1Primitive());
+        this(directReference, indirectReference, dataValueDescriptor, externalData.getTagNo(), externalData.getObject());
     }
 
     /**
@@ -102,7 +102,7 @@ public abstract class ASN1External
         setIndirectReference(indirectReference);
         setDataValueDescriptor(dataValueDescriptor);
         setEncoding(encoding);
-        setExternalContent(externalData.toASN1Primitive());
+        setExternalContent(externalData);
     }
 
     ASN1Primitive toDERObject()
