@@ -1,0 +1,66 @@
+name: seal-build
+
+# Build-and-pack only: the bcprov test suites run on Travis (.travis.yml).
+# Mirrors build15+ (Ant build-provider + META-INF/services injection) and
+# jar_process.sh / add_module.sh prov (multi-release layers 9/11/15).
+on:
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install JDK 8/9/11/15 (at the paths build15+ and add_module.sh use) and Ant
+        run: |
+          set -eu
+          fetch() {
+            stage=/tmp/jdkstage/$2
+            mkdir -p "$stage"
+            curl -fsSL "$1" | tar xz -C "$stage"
+            d=$(dirname "$(dirname "$(find "$stage" -path '*/bin/javac' | head -1)")")
+            sudo mkdir -p "$(dirname "$3")"
+            sudo mv "$d" "$3"
+            "$3/bin/java" -version
+          }
+          fetch https://github.com/AdoptOpenJDK/openjdk8-binaries/releases/download/jdk8u292-b10/OpenJDK8U-jdk_x64_linux_hotspot_8u292b10.tar.gz 8 /usr/local/openjdk-8
+          fetch https://github.com/AdoptOpenJDK/openjdk9-binaries/releases/download/jdk-9%2B181/OpenJDK9U-jdk_x64_linux_hotspot_9_181.tar.gz 9 /usr/lib/jvm/java-9-openjdk-amd64
+          fetch https://github.com/AdoptOpenJDK/openjdk11-binaries/releases/download/jdk-11.0.11%2B9/OpenJDK11U-jdk_x64_linux_hotspot_11.0.11_9.tar.gz 11 /usr/local/openjdk-11
+          fetch https://github.com/AdoptOpenJDK/openjdk15-binaries/releases/download/jdk-15.0.2%2B7/OpenJDK15U-jdk_x64_linux_hotspot_15.0.2_7.tar.gz 15 /usr/local/openjdk-15
+          curl -fsSL https://archive.apache.org/dist/ant/binaries/apache-ant-1.10.14-bin.tar.gz | tar xz -C "$HOME"
+
+      - name: Build provider jar (ant build-provider + META-INF/services, as build15+)
+        run: |
+          set -eu
+          export JAVA_HOME=/usr/local/openjdk-8
+          export PATH=$JAVA_HOME/bin:$HOME/apache-ant-1.10.14/bin:$PATH
+          ant -f ant/jdk15+.xml build-provider > ant-build-provider.log 2>&1 || { tail -200 ant-build-provider.log; exit 1; }
+          tail -20 ant-build-provider.log
+          tar cf - prov/src/main/resources/META-INF | (cd build/artifacts/jdk1.5/jars/; tar xf -)
+          cd build/artifacts/jdk1.5/jars/
+          mv prov/src/main/resources/META-INF .
+          jar uf bcprov-jdk15on*.jar META-INF
+          rm -r prov META-INF
+          ls -l
+
+      - name: Add multi-release layers (add_module.sh prov, as jar_process.sh)
+        run: |
+          sh add_module.sh prov
+          ls -l build/artifacts/jdk1.5/jars/
+
+      - name: Stage the release jar
+        run: |
+          set -eu
+          suffix=$(sed -n 's/^release.suffix: *//p' bc-build.properties)
+          name=$(sed -n 's/^release.name: *//p' bc-build.properties)
+          mkdir -p seal-dist
+          cp "build/artifacts/jdk1.5/jars/bcprov-jdk15on-${suffix}.jar" "seal-dist/bcprov-jdk15on-${name}.jar"
+          unzip -l "seal-dist/bcprov-jdk15on-${name}.jar" | tail -1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bcprov-jdk15on
+          path: seal-dist/bcprov-jdk15on-*.jar
+          if-no-files-found: error
